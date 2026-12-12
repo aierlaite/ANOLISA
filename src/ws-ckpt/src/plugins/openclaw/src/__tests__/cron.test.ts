@@ -72,6 +72,16 @@ describe("validateCronExpr", () => {
   ])("rejects line breaks and percent in %j", (expr) => {
     expect(validateCronExpr(expr)).toBe(false);
   });
+
+  it.each([
+    "#0 * * * *",
+    "# * * * *",
+    "0 * * * #",
+    "SHELL=/bin/sh * * * *",
+    "0 * * * a=b",
+  ])("rejects comment and env assignment tokens in %j", (expr) => {
+    expect(validateCronExpr(expr)).toBe(false);
+  });
 });
 
 describe("parseSchedulesUpdate", () => {
@@ -546,6 +556,17 @@ describe("cron line-break guard", () => {
 
   it("sync fails closed on a newline schedule without touching the crontab", async () => {
     const ok = await CrontabManager.sync("/ws", ["*\n* * * * *"]);
+    expect(ok).toBe(false);
+    expect(mockRunCrontab).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "#0 * * * *",
+    "SHELL=/bin/sh * * * *",
+    "0 * * * #",
+    "not-a-cron",
+  ])("sync fails closed on invalid or unowned schedule %j", async (schedule) => {
+    const ok = await CrontabManager.sync("/ws", [schedule]);
     expect(ok).toBe(false);
     expect(mockRunCrontab).not.toHaveBeenCalled();
   });

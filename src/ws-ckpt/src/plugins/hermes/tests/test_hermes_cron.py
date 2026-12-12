@@ -51,6 +51,19 @@ class TestValidateCronExpr:
     def test_rejects_line_breaks_and_percent(self, expr):
         assert validate_cron_expr(expr) is False
 
+    @pytest.mark.parametrize(
+        "expr",
+        [
+            "#0 * * * *",
+            "# * * * *",
+            "0 * * * #",
+            "SHELL=/bin/sh * * * *",
+            "0 * * * a=b",
+        ],
+    )
+    def test_rejects_comment_and_env_tokens(self, expr):
+        assert validate_cron_expr(expr) is False
+
 
 class TestParseSchedulesUpdate:
     def test_add_valid(self):
@@ -451,6 +464,28 @@ class TestCronLineBreakGuard:
         self, mock_read, mock_write, _flock, _open, _close, bad_char
     ):
         result = CrontabManager.sync("/ws", [f"0 * * * *{bad_char}touch /tmp/pwn"])
+        assert result is False
+        mock_read.assert_not_called()
+        mock_write.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "schedule",
+        [
+            "#0 * * * *",
+            "SHELL=/bin/sh * * * *",
+            "0 * * * #",
+            "not-a-cron",
+        ],
+    )
+    @patch("hermes.cron.os.close")
+    @patch("hermes.cron.os.open", return_value=99)
+    @patch("hermes.cron.fcntl.flock")
+    @patch("hermes.cron._write_crontab", return_value=True)
+    @patch("hermes.cron._read_crontab")
+    def test_sync_fails_closed_on_invalid_or_unowned_schedule(
+        self, mock_read, mock_write, _flock, _open, _close, schedule
+    ):
+        result = CrontabManager.sync("/ws", [schedule])
         assert result is False
         mock_read.assert_not_called()
         mock_write.assert_not_called()

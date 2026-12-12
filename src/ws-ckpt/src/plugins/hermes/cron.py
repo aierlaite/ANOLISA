@@ -13,7 +13,7 @@ from typing import List, Optional
 
 _LOCK_PATH = os.path.join(tempfile.gettempdir(), "ws-ckpt-cron.lock")
 
-_CRON_RE = re.compile(r"^\S+(?:[ \t]+\S+){4}$")
+_CRON_RE = re.compile(r"^[^\s#=]+(?:[ \t]+[^\s#=]+){4}$")
 _CRON_UNSAFE_SCHEDULE_CHARS = ("\n", "\r", "%")
 # Cron pairs backslashes before %, so a literal backslash before % cannot be
 # escaped reliably; such workspaces are rejected instead.
@@ -155,15 +155,12 @@ class CrontabManager:
     @staticmethod
     def sync(workspace: str, schedules: List[str]) -> bool:
         def _do():
-            # Fail closed: never touch the crontab when an interpolated
-            # value could split a line or inject stdin via % (see _build_cron_line).
+            # Fail closed: never touch the crontab when an interpolated value
+            # could split a line, inject stdin via %, or install an invalid/unowned entry.
             if (
                 "\n" in workspace
                 or "\r" in workspace
-                or any(
-                    any(ch in s for ch in _CRON_UNSAFE_SCHEDULE_CHARS)
-                    for s in schedules
-                )
+                or any(not validate_cron_expr(s) for s in schedules)
             ):
                 return False
             # A backslash before % cannot reach the job intact, so refuse to
