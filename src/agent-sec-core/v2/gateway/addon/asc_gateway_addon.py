@@ -110,7 +110,7 @@ def _reject_response(code: str, status: int = 403) -> http.Response:
 def _peek_generation(raw: bytes) -> int | None:
     try:
         value = json.loads(raw).get("generation")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return None
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 

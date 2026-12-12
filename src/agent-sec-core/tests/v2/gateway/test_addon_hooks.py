@@ -338,6 +338,80 @@ class AddonHookTest(unittest.TestCase):
                 self.flow.kill.assert_not_called()
 
 
+class ReloadBoundaryTest(unittest.TestCase):
+    def test_deeply_nested_manifest_fails_closed_without_crashing_reload(self) -> None:
+        deep = b"[" * 25000 + b"]" * 25000
+        self.assertLessEqual(len(deep), policy.MAX_MANIFEST_BYTES)
+        self.assertIsNone(addon._peek_generation(deep))
+        with patch.object(
+            addon.json, "loads", side_effect=RecursionError("maximum recursion depth")
+        ):
+            self.assertIsNone(addon._peek_generation(b'{"generation": 1}'))
+
+        for loaded in (False, True):
+            for mode in ("nested", "recursion"):
+                with (
+                    self.subTest(loaded=loaded, mode=mode),
+                    tempfile.TemporaryDirectory(prefix="asc-deepjson-") as directory,
+                ):
+                    runtime = Path(directory)
+                    (runtime / "status").mkdir()
+                    (runtime / addon.MANIFEST_NAME).write_bytes(deep)
+                    gateway = addon.SecretGateway()
+                    previous = load(runtime_files()) if loaded else None
+                    gateway.snapshot = previous
+
+                    def fake_read(base: str, name: str, limit: int) -> bytes:
+                        data = (Path(base) / name).read_bytes()
+                        if len(data) > limit:
+                            raise policy.LoadError(f"{name} exceeds its size limit")
+                        return data
+
+                    def fake_write(base: str, name: str, data: bytes) -> None:
+                        (Path(base) / name).write_bytes(data)
+
+                    with (
+                        patch.object(
+                            addon,
+                            "ctx",
+                            SimpleNamespace(
+                                options=SimpleNamespace(agent_sec_runtime_dir=directory)
+                            ),
+                        ),
+                        patch.object(
+                            addon, "_read_runtime_file", side_effect=fake_read
+                        ) as read_file,
+                        patch.object(addon, "_write_atomic", side_effect=fake_write),
+                    ):
+                        if mode == "recursion":
+                            with patch.object(
+                                addon.json,
+                                "loads",
+                                side_effect=RecursionError("maximum recursion depth"),
+                            ):
+                                gateway.reload()
+                                gateway.reload()
+                        else:
+                            gateway.reload()
+                            # Failed key must be recorded so watcher backoff prevents tight retry loops.
+                            gateway.reload()
+
+                    self.assertEqual(read_file.call_count, 1)
+                    self.assertIs(gateway.snapshot, previous)
+                    health = json.loads(
+                        (runtime / "status" / "health.json").read_bytes()
+                    )
+                    self.assertEqual(health["loadedGeneration"], 1 if loaded else None)
+                    self.assertIsNone(health["lastAttempt"]["generation"])
+                    if mode == "recursion":
+                        self.assertEqual(
+                            health["lastAttempt"]["error"],
+                            "manifest is not valid JSON",
+                        )
+                    else:
+                        self.assertIsInstance(health["lastAttempt"]["error"], str)
+
+
 class FocusLoaderTest(unittest.TestCase):
     def test_malformed_snapshot_rejects_startup_and_preserves_last_good_generation(
         self,
