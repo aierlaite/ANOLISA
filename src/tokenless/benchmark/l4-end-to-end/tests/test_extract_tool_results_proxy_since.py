@@ -64,3 +64,19 @@ def test_proxy_since_excludes_missing_malformed_and_non_string_timestamps(tmp_pa
         "later_naive_utc",
         "later_z",
     ]
+
+
+def test_distinct_nul_delimited_tool_outputs_survive_deduplication(tmp_path: Path) -> None:
+    prefix = "path/" * 50
+    pairs = [(prefix, "a\0b"), (prefix + "\0a", "b"), (prefix, "a\0b")]
+    entries = []
+    for index, (original, compressed) in enumerate(pairs):
+        entry = _make_proxy_entry(str(index), "2026-12-04T00:00:01Z")
+        entry["request_messages"][0]["content"] = original
+        entry["compressed_messages"][0]["content"] = compressed
+        entries.append(entry)
+
+    data = _run_proxy(tmp_path, entries)
+    assert data["changed_results"] == 3
+    assert [row["call_id"] for row in data["rows"]] == ["0", "1"]
+    assert [(row["original"], row["compressed"]) for row in data["rows"]] == pairs[:2]
