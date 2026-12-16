@@ -109,6 +109,21 @@ class TestNativeSkillReads(SessionLogsTestCase):
         self.assertEqual(session["dates"], report["by_date"])
         self.assertEqual(session["calls"], 3)
 
+    def test_native_reads_from_windows_exports(self):
+        self.write_log([self.event(
+            ("read", {"path": r"C:\work space\skills\triage\SKILL.md"}),
+            ("read", {"file_path": r"\\server\share\skills\triage\SKILL.md"}),
+            ("read", {"path": r"D:\repo/skills\notes/SKILL.md"}),
+            ("read", {"path": r"C:\repo\soft-skills\other\SKILL.md"}),
+            ("read", {"path": r"C:\repo\skills\..\SKILL.md"}),
+            ("read", {"path": r"C:\repo\skills\other\docs\SKILL.md"}),
+        )])
+        output = self.logs_dir / "usage.json"
+        proc = self.run_cli("--mode", "all", "--output", str(output))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(report["by_agent"], {"agent-1": {"triage": 2, "notes": 1}})
+
     def test_only_read_requests_for_skill_entries_count(self):
         path = "skills/web/SKILL.md"
         invalid = [

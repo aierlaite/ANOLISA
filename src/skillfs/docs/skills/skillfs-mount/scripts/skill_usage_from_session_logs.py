@@ -231,6 +231,10 @@ def _skill_from_tool_call(item: dict, skill_paths: dict | None) -> str | None:
         path = args.get("path", args.get("file_path"))
         if not isinstance(path, str) or "\0" in path:
             return None
+        # The log may come from a different OS. Only normalize explicit
+        # Windows roots, since backslashes are legal in POSIX filenames.
+        if re.match(r"^[A-Za-z]:[\\/]", path) or path.startswith("\\\\"):
+            path = path.replace("\\", "/")
         parts = path.rsplit("/", 3)
         if len(parts) < 3 or parts[-3] != "skills" or parts[-1] != "SKILL.md":
             return None
