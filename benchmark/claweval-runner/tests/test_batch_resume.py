@@ -877,3 +877,42 @@ def test_load_resume_state_rejects_invalid_trials_argument(tmp_path: Path) -> No
         batch_resume.load_resume_state(tmp_path, ["T001"], trials=0)
     with pytest.raises(ValueError, match="Invalid --trials"):
         batch_resume.load_resume_state(tmp_path, ["T001"], trials=True)  # type: ignore[arg-type]
+
+
+def test_resume_relinks_a_moved_trace_and_its_archive(tmp_path: Path) -> None:
+    root = tmp_path / "run"
+    (root / "sessions").mkdir(parents=True)
+    trace = root / "T001_abcd.jsonl"
+    session = root / "sessions" / "T001_abcd.session.jsonl"
+    for path in (trace, session):
+        path.write_text("{}\n", encoding="utf-8")
+    entry = _trial_entry("T001", 1, trace_file=str(trace), session_archive_file=str(session))
+    options = dict(task_meta={"T001": {}}, trials_per_task=1, chunk_size=1, n_chunks=1)
+    batch_resume.write_batch_checkpoint(root, [entry], **options)
+    moved = root.rename(tmp_path / "archived")
+    retained, pending = batch_resume.load_resume_state(moved, ["T001"], 1)
+    assert pending == {"T001": []}
+    batch_resume.write_batch_checkpoint(moved, retained, **options)
+    saved = json.loads((moved / "session_map.json").read_text(encoding="utf-8"))["entries"][0]
+    assert (moved / saved["trace_file"]).is_file()
+    assert (moved / saved["session_file"]).is_file()
+    assert retained[0]["trial"]["trace_file"] == str(moved / trace.name)
+    assert retained[0]["trial"]["session_archive_file"] == str(moved / "sessions" / session.name)
+
+
+@pytest.mark.parametrize("condition", ["old_exists", "incomplete", "different_name"])
+def test_resume_preserves_unconfirmed_artifact_paths(tmp_path: Path, condition: str) -> None:
+    old = tmp_path / "old"
+    if condition == "old_exists":
+        old.mkdir()
+    root = tmp_path / "current"
+    (root / "sessions").mkdir(parents=True)
+    (root / "a.jsonl").touch()
+    if condition != "incomplete":
+        (root / "sessions/a.session.jsonl").touch()
+    name = "other" if condition == "different_name" else "a"
+    trial = {"trace_file": str(old / "a.jsonl"),
+             "session_archive_file": str(old / "sessions" / f"{name}.session.jsonl")}
+    original = trial.copy()
+    batch_resume._relink_moved_pair(root, trial)
+    assert trial == original

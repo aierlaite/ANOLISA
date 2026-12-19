@@ -119,6 +119,25 @@ def _read_json_file(path: Path) -> Any:
         raise ValueError(f"Failed to read {path}: {exc}") from exc
 
 
+def _relink_moved_pair(root: Path, trial: dict[str, Any]) -> None:
+    """Recover the runner's paired artifacts after moving a batch directory."""
+    trace = trial.get("trace_file")
+    archive = trial.get("session_archive_file")
+    if not isinstance(trace, str) or not isinstance(archive, str) or not archive:
+        return
+    old = Path(trace)
+    if not old.is_absolute() or old.suffix != ".jsonl":
+        return
+    relative_session = Path("sessions") / (old.stem + ".session.jsonl")
+    if Path(archive) != old.parent / relative_session or old.parent.exists():
+        return
+    local = root / old.name
+    session = root / relative_session
+    if local.is_file() and session.is_file():
+        trial["trace_file"] = str(local.absolute())
+        trial["session_archive_file"] = str(session.absolute())
+
+
 def load_resume_state(
     resume_dir: str | Path,
     selected_task_ids: list[str],
@@ -241,6 +260,7 @@ def load_resume_state(
     for key, entry in latest_by_key.items():
         if retry_failed and entry["trial"].get("error"):
             continue
+        _relink_moved_pair(root, entry["trial"])
         retained_entries.append(entry)
         retained_keys.add(key)
 
