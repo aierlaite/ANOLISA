@@ -60,7 +60,7 @@ def hosts(runs):
     return out
 
 
-def publication_failed(base):
+def publication_failed(base, *, flagged):
     # Older runners logged exclusions before mv. A second collect keeps a
     # destination-only report, so its presence cannot prove publication.
     selection = f"{base}/selection.json"
@@ -73,12 +73,15 @@ def publication_failed(base):
         if not isinstance(attempt, dict):
             return True
         if "attempt_complete" in attempt or "attempt_exit" in attempt:
+            # The runner writes an integer. JSON false also compares equal to zero.
+            status = attempt.get("attempt_exit")
             return (
                 attempt.get("attempt_complete") is not True
-                or attempt.get("attempt_exit") != 0
+                or type(status) is not int
+                or status != 0
             )
     # Pre-status runs leave the unpublished mktemp candidate beside report.json.
-    return bool(glob.glob(f"{glob.escape(base)}/.token-report.*"))
+    return flagged and bool(glob.glob(f"{glob.escape(base)}/.token-report.*"))
 
 
 def read_cell(runs, hdir, repeat, arm):
@@ -127,7 +130,9 @@ def read_cell(runs, hdir, repeat, arm):
     if not completed:
         return None
     base = f"{runs}/{hdir}/out/repeat-{repeat}/arm-{arm}"
-    if flagged and publication_failed(base):
+    # Collected files may come from different attempts. A clean summary
+    # cannot override explicit failure or interruption in selection.json.
+    if publication_failed(base, flagged=flagged):
         return None
     rep_path = f"{base}/report.json"
     if not os.path.exists(rep_path):

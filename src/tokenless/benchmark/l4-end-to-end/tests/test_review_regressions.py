@@ -2543,3 +2543,30 @@ def test_solve_rate_marks_submitted_patch_missing_from_verdicts_as_unscored(
     assert doc["instances_failing_most_often"] == [
         {"instance_id": "timeout", "failed_cells": 1}
     ]
+
+
+@pytest.mark.parametrize("arm", ["a", "b"])
+@pytest.mark.parametrize(
+    "state,usable",
+    [
+        ({"attempt_complete": False}, False),
+        ({"attempt_complete": True, "attempt_exit": 1}, False),
+        ({"attempt_complete": True, "attempt_exit": False}, False),
+        ({"attempt_complete": True, "attempt_exit": 0.0}, False),
+        ({"attempt_complete": True, "attempt_exit": 0}, True),
+        ({}, True),
+    ],
+)
+def test_attempt_state_overrides_stale_summary(tmp_path, monkeypatch, arm, state, usable):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    repro = load_analysis("analyze_reproducibility")
+    repeat = write_flagged_repeat(
+        tmp_path, f"{repro.EXCLUSION_NOTICE} bad", bad_agrees=False
+    )
+    selection = repeat / f"arm-{arm}" / "selection.json"
+    selection.write_text(json.dumps({"instance_ids": ["good", "bad"], **state}))
+    cell = repro.read_cell(str(tmp_path), "host1", 1, arm)
+    if usable:
+        assert set(cell) == {"good"}
+    else:
+        assert cell is None
