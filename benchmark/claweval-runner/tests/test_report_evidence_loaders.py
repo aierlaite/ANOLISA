@@ -590,12 +590,15 @@ def test_legacy_grade_cannot_pass_under_another_task_name(
         reporter.load_grading_result(str(trace))
 
 
-def test_matching_regrade_cannot_hide_a_foreign_trace_end(reporter, tmp_path):
+@pytest.mark.parametrize(
+    "first,other", [("A", "B"), (1, True), (False, 0), (1, 1.0)]
+)
+def test_matching_regrade_cannot_hide_a_foreign_trace_end(reporter, tmp_path, first, other):
     trace = tmp_path / "trial.jsonl"
     events = [
-        {"type": "message", "trace_id": "A"},
-        {"type": "trace_end", "trace_id": "B"},
-        {"type": "grading_result", "trace_id": "A", "passed": True},
+        {"type": "message", "trace_id": first},
+        {"type": "trace_end", "trace_id": other},
+        {"type": "grading_result", "trace_id": first, "passed": True},
     ]
     trace.write_text("".join(json.dumps(event) + "\n" for event in events))
     with pytest.raises(ValueError, match="trace_id at line 2"):

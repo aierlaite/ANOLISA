@@ -235,7 +235,8 @@ def load_grading_result(
             if "trace_id" in event:
                 if trace_id is missing:
                     trace_id = event["trace_id"]
-                elif event["trace_id"] != trace_id:
+                # Match the token audit: Python equates True, 1 and 1.0.
+                elif type(event["trace_id"]) is not type(trace_id) or event["trace_id"] != trace_id:
                     raise ConflictingTraceId(f"Conflicting trace_id at line {number}")
             if event.get("type") == "grading_result":
                 grading = event
